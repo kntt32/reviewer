@@ -4,23 +4,21 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const source=readFileSync(new URL('../src/reviewer.js',import.meta.url),'utf8');
 function ui(){
- const elements=Object.fromEntries(['quizAnswers','freeAnswer','revealFreeAnswer','gradeFreeAnswer','aiGradeStatus','feedback','quizBody','startQuiz','startAiGrading','quizScope'].map(id=>[id,{disabled:false,remove(){this.removed=true}}]));
+ const elements=Object.fromEntries(['quizAnswers','freeAnswer','revealFreeAnswer','gradeFreeAnswer','aiGradeStatus','feedback','quizBody','startQuiz','quizScope'].map(id=>[id,{disabled:false,remove(){this.removed=true}}]));
  elements.quizAnswers.querySelector=()=>({remove(){}});
  elements.quizBody.querySelectorAll=()=>[elements.freeAnswer,elements.gradeFreeAnswer,elements.revealFreeAnswer];
  return elements;
 }
 const section=(from,to)=>source.slice(source.indexOf(from),source.indexOf(to));
 
-test('toolbar starts free-answer quizzes and normal start keeps choice cards',()=>{
- const elements={quizScope:{value:'weak'},startQuiz:{},startAiGrading:{}};
+test('quiz start includes both choice and free-answer cards',()=>{
+ const elements={quizScope:{value:'weak'},startQuiz:{}};
  const cards=[{id:'choice'},{id:'free',responseMode:'free'}];
  const context=vm.createContext({$:id=>elements[id],filter:scope=>{assert.equal(scope,'weak');return cards},wrongOnce:new Set(),nextQuiz(){}});
  vm.runInContext('let queue,quizTotal,quizAttempts,quizPosition,firstRight;'+section('function startQuiz(', 'function nextQuiz(')+section('$("startQuiz").onclick=', '$("quizScope").onchange=')+'globalThis.ids=()=>queue;',context);
- elements.startAiGrading.onclick({type:'click'});
- assert.deepEqual(Array.from(context.ids()),['free']);
  elements.startQuiz.onclick({type:'click'});
  assert.deepEqual(Array.from(context.ids()).sort(),['choice','free']);
- cards.pop();elements.startAiGrading.onclick();assert.equal(context.ids().length,0);
+ cards.length=0;elements.startQuiz.onclick();assert.equal(context.ids().length,0);
 });
 
 test('free-answer button passes its card and draft to the grading API',async()=>{
