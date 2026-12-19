@@ -497,7 +497,8 @@ function renderQuiz(){
   $("quizBody").innerHTML='<div class="flash" id="feedback" aria-live="polite"><strong>'+esc(x.question)+'</strong>'+imageMarkup(x.image,x.term)+'</div><div class="quiz-controls"><div class="quiz-choices" id="quizAnswers">'+choices+'</div>'+quizNavigation('<button class="primary" id="'+forwardId+'">進む</button>')+'</div>';
   $(forwardId).onclick=nextQuiz;
   if(free){
-   if(attempt.freeRevealed||answered)renderFreeAnswer(x,attempt);
+   if(answered&&typeof attempt.aiFeedback==='string'){renderFreeInput(x,attempt);renderAiFeedback(x,attempt)}
+   else if(attempt.freeRevealed||answered)renderFreeAnswer(x,attempt);
    else renderFreeInput(x,attempt);
   }else if(answered)renderQuizFeedback(x,attempt);
   else $("quizAnswers").querySelectorAll('[data-answer]').forEach(button=>button.onclick=()=>{
@@ -512,6 +513,10 @@ function renderFreeInput(x,attempt){
  answers.className='free-answer-form';
  answers.innerHTML='<label for="freeAnswer">回答</label><textarea id="freeAnswer" rows="3" autocapitalize="off" spellcheck="false"></textarea><div class="actions"><button id="revealFreeAnswer">正解例を見る</button><button id="gradeFreeAnswer" class="primary">AIで採点</button></div><p id="aiGradeStatus" class="muted small" role="status"></p>';
  $("freeAnswer").value=attempt.freeDraft;
+ if(attempt.answered!==null){
+  $("freeAnswer").readOnly=true;
+  answers.querySelector('.actions').remove();$("aiGradeStatus").remove();return;
+ }
  $("freeAnswer").oninput=e=>{attempt.freeDraft=e.target.value;saveQuiz()};
  $("revealFreeAnswer").onclick=()=>{attempt.freeRevealed=true;saveQuizView()};
  $("gradeFreeAnswer").onclick=()=>gradeFreeAnswer(x,attempt);
@@ -521,19 +526,31 @@ async function gradeFreeAnswer(x,attempt){
  const status=$("aiGradeStatus"),button=$("gradeFreeAnswer"),draft=$("freeAnswer").value.trim();
  if(!key){status.textContent='設定でGemini APIキーを入力してください。';return}
  if(!draft){status.textContent='回答を入力してください。';return}
- button.disabled=true;status.textContent='採点中…';
+ if(button.disabled||attempt.answered!==null)return;
+ attempt.freeDraft=$("freeAnswer").value;
+ const version=quizRenderVersion,setId=active;
+ const controls=[...$("quizBody").querySelectorAll('button,textarea'),$("startQuiz"),$("startAiGrading"),$("quizScope")];
+ const disabled=controls.map(control=>control.disabled);
+ controls.forEach(control=>control.disabled=true);status.textContent='';
+ $("feedback").innerHTML='<strong>採点中…</strong><p>'+esc(x.question)+'</p>';
  try{
   const prompt='あなたは学習クイズの採点者です。学習者の回答を正解例と照合し、内容が同等なら正解としてください。JSONだけを返してください。形式: {"correct":boolean,"feedback":"日本語で短い講評"}\n問題: '+x.question+'\n正解例: '+x.answerText+'\n解説: '+x.explanation+'\n学習者の回答: '+draft;
   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(selectedAiModel())+':generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',properties:{correct:{type:'BOOLEAN'},feedback:{type:'STRING'}},required:['correct','feedback']}}})});
   if(!response.ok){const detail=await response.json().catch(()=>({}));throw Error(detail.error?.message||'Gemini API エラー ('+response.status+')')}
   const data=await response.json(),text=data.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('');
   const result=JSON.parse(text||'{}');if(typeof result.correct!=='boolean'||typeof result.feedback!=='string')throw Error('採点結果を読み取れません');
+  if(version!==quizRenderVersion||active!==setId)return;
   attempt.aiFeedback=result.feedback;attempt.answered=result.correct;
   if(result.correct&&!wrongOnce.has(x.id))firstRight++;if(!result.correct){wrongOnce.add(x.id);queue.push(x.id)}
   grade(x.id,result.correct?'good':'wrong','quiz');await saveQuiz();
-  $("feedback").innerHTML='<strong>'+ (result.correct?'正解':'不正解')+'</strong><p class="detail">'+esc(result.feedback)+'</p><p class="detail">正解例：'+esc(x.answerText)+'</p><p class="detail">'+esc(x.explanation)+'</p>';
-  const answers=$("quizAnswers");answers.className='';answers.innerHTML='<button type="button" class="primary" id="continueAiGrade">進む</button>';$("continueAiGrade").onclick=nextQuiz;
- }catch(error){status.textContent=error.message||'採点に失敗しました';button.disabled=false}
+  if(version===quizRenderVersion&&active===setId)renderQuiz();
+ }catch(error){if(version===quizRenderVersion&&active===setId){
+  status.textContent=error.message||'採点に失敗しました';
+  $("feedback").innerHTML='<strong>'+esc(x.question)+'</strong>'+imageMarkup(x.image,x.term);
+ }}finally{controls.forEach((control,i)=>control.disabled=disabled[i])}
+}
+function renderAiFeedback(x,attempt){
+ $("feedback").innerHTML='<strong>'+(attempt.answered?'正解':'不正解 — 後で再出題')+'</strong><div><p>'+esc(x.question)+'</p>'+imageMarkup(x.image,x.term)+imageMarkup(x.answerImage,x.meaning)+'<p class="detail">'+esc(attempt.aiFeedback)+'</p><p class="detail">正解例：'+esc(x.answerText)+'</p><p class="detail">'+esc(x.explanation)+'</p></div>';
 }
 function renderFreeAnswer(x,attempt){
  $("feedback").innerHTML='<strong>正解例</strong><div>'+(attempt.freeDraft?'<p class="detail">回答：'+esc(attempt.freeDraft)+'</p>':'')+'<p class="detail">'+esc(x.answerText)+'</p>'+imageMarkup(x.image,x.term)+imageMarkup(x.answerImage,x.meaning)+'<p class="detail">'+esc(x.explanation)+'</p></div>';
