@@ -3,6 +3,9 @@
 "use strict";
 const $=id=>document.getElementById(id),KEY="kntt.reviewer.v2",OLD="kntt.english-review.v1",SORT_KEY="kntt.reviewer.set-sort",DAY=86400000;
 const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const AI_SETTINGS_KEY='kntt.reviewer.ai.v1';
+function aiSettings(){try{return JSON.parse(localStorage.getItem(AI_SETTINGS_KEY)||'{}')}catch{return {}}}
+function selectedAiModel(){const model=aiSettings().model;return ['helium','hydrogen','carbon'].includes(model)?model:'helium'}
 // Show focus indicators only after an actual keyboard interaction.
 const inputRoot=document.documentElement;
 inputRoot.dataset.keyboard='false';
@@ -507,10 +510,30 @@ function renderQuiz(){
 function renderFreeInput(attempt){
  const answers=$("quizAnswers");
  answers.className='free-answer-form';
- answers.innerHTML='<label for="freeAnswer">回答</label><textarea id="freeAnswer" rows="3" autocapitalize="off" spellcheck="false"></textarea><button id="revealFreeAnswer" class="primary">正解例を見る</button>';
+ answers.innerHTML='<label for="freeAnswer">回答</label><textarea id="freeAnswer" rows="3" autocapitalize="off" spellcheck="false"></textarea><div class="actions"><button id="revealFreeAnswer">正解例を見る</button><button id="gradeFreeAnswer" class="primary">AIで採点</button></div><p id="aiGradeStatus" class="muted small" role="status"></p>';
  $("freeAnswer").value=attempt.freeDraft;
  $("freeAnswer").oninput=e=>{attempt.freeDraft=e.target.value;saveQuiz()};
  $("revealFreeAnswer").onclick=()=>{attempt.freeRevealed=true;saveQuizView()};
+ $("gradeFreeAnswer").onclick=()=>gradeFreeAnswer(x,attempt);
+}
+async function gradeFreeAnswer(x,attempt){
+ const key=String(aiSettings().apiKey||'').trim();
+ const status=$("aiGradeStatus"),button=$("gradeFreeAnswer"),draft=$("freeAnswer").value.trim();
+ if(!key){status.textContent='設定でGemini APIキーを入力してください。';return}
+ if(!draft){status.textContent='回答を入力してください。';return}
+ button.disabled=true;status.textContent='採点中…';
+ try{
+  const prompt='あなたは学習クイズの採点者です。学習者の回答を正解例と照合し、内容が同等なら正解としてください。JSONだけを返してください。形式: {"correct":boolean,"feedback":"日本語で短い講評"}\n問題: '+x.question+'\n正解例: '+x.answerText+'\n解説: '+x.explanation+'\n学習者の回答: '+draft;
+  const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(selectedAiModel())+':generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',properties:{correct:{type:'BOOLEAN'},feedback:{type:'STRING'}},required:['correct','feedback']}}})});
+  if(!response.ok){const detail=await response.json().catch(()=>({}));throw Error(detail.error?.message||'Gemini API エラー ('+response.status+')')}
+  const data=await response.json(),text=data.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('');
+  const result=JSON.parse(text||'{}');if(typeof result.correct!=='boolean'||typeof result.feedback!=='string')throw Error('採点結果を読み取れません');
+  attempt.aiFeedback=result.feedback;attempt.answered=result.correct;
+  if(result.correct&&!wrongOnce.has(x.id))firstRight++;if(!result.correct){wrongOnce.add(x.id);queue.push(x.id)}
+  grade(x.id,result.correct?'good':'wrong','quiz');await saveQuiz();
+  $("feedback").innerHTML='<strong>'+ (result.correct?'正解':'不正解')+'</strong><p class="detail">'+esc(result.feedback)+'</p><p class="detail">正解例：'+esc(x.answerText)+'</p><p class="detail">'+esc(x.explanation)+'</p>';
+  const answers=$("quizAnswers");answers.className='';answers.innerHTML='<button type="button" class="primary" id="continueAiGrade">進む</button>';$("continueAiGrade").onclick=nextQuiz;
+ }catch(error){status.textContent=error.message||'採点に失敗しました';button.disabled=false}
 }
 function renderFreeAnswer(x,attempt){
  $("feedback").innerHTML='<strong>正解例</strong><div>'+(attempt.freeDraft?'<p class="detail">回答：'+esc(attempt.freeDraft)+'</p>':'')+'<p class="detail">'+esc(x.answerText)+'</p>'+imageMarkup(x.image,x.term)+imageMarkup(x.answerImage,x.meaning)+'<p class="detail">'+esc(x.explanation)+'</p></div>';
@@ -807,6 +830,9 @@ $("sortChoices").onclick=e=>{
 };
 $("showImport").onclick=()=>{$("importDialog").showModal();$("jsonInput").focus()};
 $("showExport").onclick=()=>{$("exportDialog").showModal()};
+$("showSettings").onclick=()=>{const settings=aiSettings();$("geminiApiKey").value=settings.apiKey||'';$("gradingModel").value=['helium','hydrogen','carbon'].includes(settings.model)?settings.model:'helium';$("settingsStatus").textContent='';$("settingsDialog").showModal()};
+$("cancelSettings").onclick=()=>$("settingsDialog").close();
+$("settingsForm").onsubmit=e=>{e.preventDefault();try{localStorage.setItem(AI_SETTINGS_KEY,JSON.stringify({apiKey:$("geminiApiKey").value.trim(),model:$("gradingModel").value}));$("settingsStatus").textContent='保存しました';$("settingsDialog").close()}catch{$("settingsStatus").textContent='設定を保存できません'}};
 document.querySelectorAll("[data-close-dialog]").forEach(b=>b.onclick=()=>$(b.dataset.closeDialog).close());
 for(const name of ["createDialog","importDialog","exportDialog"]){const d=$(name);d.addEventListener("click",e=>{if(e.target===d)d.close()})}
 $("createDialog").addEventListener("close",()=>{$("createForm").reset()});
