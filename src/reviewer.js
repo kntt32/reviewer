@@ -409,7 +409,7 @@ for(const button of gradeButtons)button.onclick=()=>{
 };
 let quizRenderVersion=0;
 function resetQuizView(){
- quizRenderVersion++;$("startQuiz").disabled=false;$("quizScope").disabled=false;
+ quizRenderVersion++;$("startQuiz").disabled=false;$("startAiGrading").disabled=false;$("quizScope").disabled=false;
  $("quizCount").textContent="";
  $("quizBar").style.width="0%";
  $("quizBody").innerHTML='<div class="flash muted">範囲を選んで「クイズ開始」を押してください。</div>';
@@ -420,7 +420,7 @@ function saveQuiz(){
  return save();
 }
 function restoreQuiz(){
- quizRenderVersion++;$("startQuiz").disabled=false;$("quizScope").disabled=false;
+ quizRenderVersion++;$("startQuiz").disabled=false;$("startAiGrading").disabled=false;$("quizScope").disabled=false;
  const saved=session().quiz;
  if(!saved){resetQuizView();return}
  const ids=new Set(selected().items.map(x=>x.id));
@@ -434,8 +434,8 @@ function restoreQuiz(){
  if(!quizAttempts[quizPosition]&&queue.length)return loadNextQuizAttempt();
  renderQuiz();
 }
-function startQuiz(){
- queue=filter($("quizScope").value).map(x=>x.id).sort(()=>Math.random()-.5);
+function startQuiz(aiOnly=false){
+ queue=filter($("quizScope").value).filter(x=>!aiOnly||x.responseMode==='free').map(x=>x.id).sort(()=>Math.random()-.5);
  quizTotal=queue.length;
  quizAttempts=[];quizPosition=-1;
  wrongOnce.clear();
@@ -456,10 +456,10 @@ async function saveQuizView(keepChoices=false){
  const scrollTop=keepChoices?$("quizAnswers").scrollTop:0;
  const focused=$("quizBody").contains(document.activeElement)?document.activeElement:null;
  $("quizBody").querySelectorAll("button,textarea").forEach(control=>control.disabled=true);
- $("startQuiz").disabled=true;$("quizScope").disabled=true;
+ $("startQuiz").disabled=true;$("startAiGrading").disabled=true;$("quizScope").disabled=true;
  await saveQuiz();
  if(version!==quizRenderVersion||active!==setId)return;
- $("startQuiz").disabled=false;$("quizScope").disabled=false;renderQuiz();
+ $("startQuiz").disabled=false;$("startAiGrading").disabled=false;$("quizScope").disabled=false;renderQuiz();
  if(keepChoices)$("quizAnswers").scrollTop=scrollTop;
  if(focused){
   const replacement=$(focused.id);
@@ -489,7 +489,7 @@ function renderQuiz(){
   const unanswered=quizAttempts.some(attempt=>attempt.answered===null);
   const summary=unanswered?'未回答の問題があります':'クイズ完了';
   $("quizBody").innerHTML='<div class="flash"><strong>'+summary+'</strong><span>初回正解 '+firstRight+' / '+quizTotal+'</span></div>'+quizNavigation('<button class="primary" id="restart">もう一度</button>');
-  $("restart").onclick=startQuiz;
+  $("restart").onclick=()=>startQuiz();
  }else{
   const free=x.responseMode==='free',answered=attempt.answered!==null;
   const choices=free?'':attempt.order.map(i=>'<button class="choice" data-answer="'+i+'">'+esc(x.options[i])+'</button>').join("");
@@ -498,7 +498,7 @@ function renderQuiz(){
   $(forwardId).onclick=nextQuiz;
   if(free){
    if(attempt.freeRevealed||answered)renderFreeAnswer(x,attempt);
-   else renderFreeInput(attempt);
+   else renderFreeInput(x,attempt);
   }else if(answered)renderQuizFeedback(x,attempt);
   else $("quizAnswers").querySelectorAll('[data-answer]').forEach(button=>button.onclick=()=>{
    attempt.selection=+button.dataset.answer;
@@ -507,7 +507,7 @@ function renderQuiz(){
  }
  $("quizBack").onclick=()=>{quizPosition--;saveQuizView()};
 }
-function renderFreeInput(attempt){
+function renderFreeInput(x,attempt){
  const answers=$("quizAnswers");
  answers.className='free-answer-form';
  answers.innerHTML='<label for="freeAnswer">回答</label><textarea id="freeAnswer" rows="3" autocapitalize="off" spellcheck="false"></textarea><div class="actions"><button id="revealFreeAnswer">正解例を見る</button><button id="gradeFreeAnswer" class="primary">AIで採点</button></div><p id="aiGradeStatus" class="muted small" role="status"></p>';
@@ -563,7 +563,8 @@ function renderQuizFeedback(x,attempt){
   markAnswer(button,correct,chosen);
  }
 }
-$("startQuiz").onclick=startQuiz;
+$("startQuiz").onclick=()=>startQuiz();
+$("startAiGrading").onclick=()=>startQuiz(true);
 $("quizScope").onchange=()=>{delete session().quiz;save();resetQuizView()};
 function showSet(id){editingSet=id||"";let s=state.sets.find(x=>x.id===id);$("sTitle").value=s?.title||"";$("sDesc").value=s?.description||"";$("setDialog").showModal()}
 let menuSetId='',renamingSetId='';
