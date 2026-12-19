@@ -5,7 +5,7 @@ const $=id=>document.getElementById(id),KEY="kntt.reviewer.v2",OLD="kntt.english
 const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const AI_SETTINGS_KEY='kntt.reviewer.ai.v1';
 function aiSettings(){try{return JSON.parse(localStorage.getItem(AI_SETTINGS_KEY)||'{}')}catch{return {}}}
-function selectedAiModel(){const model=aiSettings().model;return ['helium','hydrogen','carbon'].includes(model)?model:'helium'}
+function selectedAiModel(){const model=aiSettings().model;return ['gemini-helium','gemini-4-hydrogen','gemini-4-carbon'].includes(model)?model:'gemini-helium'}
 // Show focus indicators only after an actual keyboard interaction.
 const inputRoot=document.documentElement;
 inputRoot.dataset.keyboard='false';
@@ -830,7 +830,7 @@ $("sortChoices").onclick=e=>{
 };
 $("showImport").onclick=()=>{$("importDialog").showModal();$("jsonInput").focus()};
 $("showExport").onclick=()=>{$("exportDialog").showModal()};
-$("showSettings").onclick=()=>{const settings=aiSettings();$("geminiApiKey").value=settings.apiKey||'';$("gradingModel").value=['helium','hydrogen','carbon'].includes(settings.model)?settings.model:'helium';$("settingsStatus").textContent='';$("settingsDialog").showModal()};
+$("showSettings").onclick=()=>{const settings=aiSettings();$("geminiApiKey").value=settings.apiKey||'';$("gradingModel").value=['gemini-helium','gemini-4-hydrogen','gemini-4-carbon'].includes(settings.model)?settings.model:'gemini-helium';$("settingsStatus").textContent='';$("settingsDialog").showModal()};
 $("cancelSettings").onclick=()=>$("settingsDialog").close();
 $("settingsForm").onsubmit=e=>{e.preventDefault();try{localStorage.setItem(AI_SETTINGS_KEY,JSON.stringify({apiKey:$("geminiApiKey").value.trim(),model:$("gradingModel").value}));$("settingsStatus").textContent='保存しました';$("settingsDialog").close()}catch{$("settingsStatus").textContent='設定を保存できません'}};
 document.querySelectorAll("[data-close-dialog]").forEach(b=>b.onclick=()=>$(b.dataset.closeDialog).close());
