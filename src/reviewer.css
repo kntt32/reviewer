@@ -306,6 +306,7 @@ dialog[open]{display:flex;flex-direction:column}
 
 .free-answer-form{display:grid;gap:8px;min-height:0}.free-answer-form label{font-size:.8rem;color:var(--muted)}
 .free-answer-form textarea{min-height:64px;max-height:22dvh;resize:vertical;font-size:1rem}
+.free-answer-form textarea[readonly]{color:var(--muted);background:var(--soft)}
 .free-answer-form button{min-height:42px}
 
 .katex:has(math[display="block"]),.katex-display{display:block;margin:12px 0;max-width:100%;overflow-x:auto;overflow-y:hidden}
